@@ -324,12 +324,15 @@ bgError_t bgAStar(
   err = bgAStarHeapPush(heap, 0, 0, start_node_idx, 0);
   if(err != BG_ERROR_OK) return err;
 
-  /* A* 探索ループ */
-  for(;;) {
+/* A* 探索ループ */
+for(;;) {
     if(heap->size == 0) return BG_ERROR_LOGIC;
     // ヒープ重みが最小の後継を取り出す
     bgAStarHeapTop(heap, NULL, &g, &node_idx, &node_transition);
     bgAStarHeapPop(heap);
+
+    // 現在ノードまでの累積コストを保存
+    const auto current_g = g;
 
     // すでに到達したノードならスキップ、そうでなければ到達を記録
     if(bgAStarVisitedFind(visited, node_idx, NULL)) continue;
@@ -353,15 +356,19 @@ bgError_t bgAStar(
       bgNodeFetch(node, reader, header, way->to); // nodeは後継ノード
 
       // コスト計算
-      g = g + bgNodeCost(node, nc) + bgWayCost(way, wc);
+      const auto next_g =
+          current_g
+          + bgNodeCost(node, nc)
+          + bgWayCost(way, wc);
+
       h = heuristic(node, goal_lon, goal_lat, weight_sqr) * heuristic_weight;
 
       // 後継を追加
       node_transition = way->reverse_idx - node->way_begin;
-      err = bgAStarHeapPush(heap, g + h, g, node->idx, node_transition);
+      err = bgAStarHeapPush(heap, next_g + h, next_g, node->idx, node_transition);
       if(err != BG_ERROR_OK) return err;
     }
-  }
+}
 
   /* path作成 */
   for(node_idx = goal_node_idx; node_idx != start_node_idx; node_idx = way->to) { // ゴールからスタートまで、node_transitionをたどる
