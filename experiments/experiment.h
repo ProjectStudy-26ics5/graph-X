@@ -234,10 +234,10 @@ static void e_astar(bgIdx_t start_node_idx, bgIdx_t goal_node_idx, bgCost_t heur
     &e_path
   );
 
-  if(err != BG_ERROR_OK) {
-    fprintf(stderr, "e_astar: failed.");
+if(err != BG_ERROR_OK) {
+    fprintf(stderr, "e_astar: failed. err=%d\n", (int)err);
     exit(1);
-  }
+}
 }
 
 

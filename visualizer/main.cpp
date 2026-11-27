@@ -1,4 +1,3 @@
-
 #include "../experiments/experiment.h"
 
 #include <cmath>
@@ -87,7 +86,6 @@ int main(int argc, char **argv) {
     std::cout << "Start node: " << start_idx
               << ", Goal node: " << goal_idx << "\n";
 
-
     // 道路ネットワークと指標値を書き出す
     {
         std::ofstream net("visualizer/network.json");
@@ -110,6 +108,8 @@ int main(int argc, char **argv) {
         };
 
         net << std::setprecision(10);
+
+        // 従来の edges を維持
         net << "{\n\"edges\": [\n";
 
         bool first = true;
@@ -119,17 +119,18 @@ int main(int argc, char **argv) {
 
             const double from_lat = e_node.lat;
             const double from_lon = e_node.lon;
+            const bgIdx_t way_begin = e_node.way_begin;
+            const bgIdx_t way_end = e_node.way_end;
 
-            for (bgIdx_t w = e_node.way_begin;
-                 w < e_node.way_end; ++w) {
-
+            for (bgIdx_t w = way_begin; w < way_end; ++w) {
                 bgWayFetch(&e_way, &e_reader, &e_header, w);
 
                 const double width_value =
                     e_way.indicators[width_idx];
+                const bgIdx_t to_idx = e_way.to;
 
                 bgNodeFetch(
-                    &e_node, &e_reader, &e_header, e_way.to
+                    &e_node, &e_reader, &e_header, to_idx
                 );
 
                 if (!first) net << ",\n";
@@ -141,10 +142,14 @@ int main(int argc, char **argv) {
                 write_value(width_value);
                 net << "]";
 
-                bgNodeFetch(&e_node, &e_reader, &e_header, n);
+                // 次の way を読むため、始点ノードに戻す
+                bgNodeFetch(
+                    &e_node, &e_reader, &e_header, n
+                );
             }
         }
 
+        // nodes は従来どおり
         net << "\n],\n\"nodes\": [\n";
 
         for (bgIdx_t n = 0; n < e_header.node_count; ++n) {
@@ -162,7 +167,67 @@ int main(int argc, char **argv) {
             net << "]";
         }
 
-        net << "\n]}\n";
+        // 道路区間ごとの指標値
+        // edges と同じ順序で出力する
+        net << "\n],\n\"edge_indicators\": [\n";
+
+        first = true;
+
+        for (bgIdx_t n = 0; n < e_header.node_count; ++n) {
+            bgNodeFetch(&e_node, &e_reader, &e_header, n);
+
+            const double from_rank =
+                e_node.indicators[rank_idx];
+            const double from_signal =
+                e_node.indicators[signal_idx];
+
+            const bgIdx_t way_begin = e_node.way_begin;
+            const bgIdx_t way_end = e_node.way_end;
+
+            for (bgIdx_t w = way_begin; w < way_end; ++w) {
+                bgWayFetch(&e_way, &e_reader, &e_header, w);
+
+                const double width_value =
+                    e_way.indicators[width_idx];
+                const bgIdx_t to_idx = e_way.to;
+
+                bgNodeFetch(
+                    &e_node, &e_reader, &e_header, to_idx
+                );
+
+                const double to_rank =
+                    e_node.indicators[rank_idx];
+                const double to_signal =
+                    e_node.indicators[signal_idx];
+
+                const double rank_value =
+                    (from_rank + to_rank) / 2.0;
+                const double signal_value =
+                    (from_signal + to_signal) / 2.0;
+
+                if (!first) net << ",\n";
+                first = false;
+
+                net << "{\"width\":";
+                write_value(width_value);
+
+                net << ",\"rank\":";
+                write_value(rank_value);
+
+                net << ",\"traffic_signal\":";
+                write_value(signal_value);
+
+                net << "}";
+
+                // 次の way を読むため、始点ノードに戻す
+                bgNodeFetch(
+                    &e_node, &e_reader, &e_header, n
+                );
+            }
+        }
+
+        net << "\n]\n}\n";
+
         std::cout << "Saved: visualizer/network.json\n";
     }
 
@@ -189,9 +254,10 @@ int main(int argc, char **argv) {
         for (int weight_no = 0; weight_no < weight_count; ++weight_no) {
             const bgWeight_t weight =
                 -1.0f + weight_no * 0.002f;
+
             e_weight_zero();
 
-            // 対象のNodeまたはWayだけに重みを設定
+            // 対象の Node または Way だけに重みを設定
             if (exp.is_node) {
                 bgNodeContextSetWeight(
                     &e_nc, exp.index, weight
@@ -214,7 +280,7 @@ int main(int argc, char **argv) {
             double indicator_sum = 0.0;
             unsigned long long indicator_count = 0;
 
-            // Node指標の平均値
+            // Node 指標の平均値
             if (exp.is_node) {
                 for (bgIdx_t i = 0; i < e_path.size; ++i) {
                     bgNodeFetch(
@@ -232,7 +298,7 @@ int main(int argc, char **argv) {
                 }
             }
 
-            // 経路上のWayを取得して距離・指標値を集計
+            // 経路上の Way を取得して距離・指標値を集計
             for (bgIdx_t i = 0; i + 1 < e_path.size; ++i) {
                 const bgIdx_t from =
                     e_path.node_idx_order[i];
@@ -243,11 +309,11 @@ int main(int argc, char **argv) {
                     &e_node, &e_reader, &e_header, from
                 );
 
+                const bgIdx_t way_begin = e_node.way_begin;
+                const bgIdx_t way_end = e_node.way_end;
                 bool found = false;
 
-                for (bgIdx_t w = e_node.way_begin;
-                     w < e_node.way_end; ++w) {
-
+                for (bgIdx_t w = way_begin; w < way_end; ++w) {
                     bgWayFetch(&e_way, &e_reader, &e_header, w);
 
                     if (e_way.to == to) {
@@ -279,7 +345,7 @@ int main(int argc, char **argv) {
                     ? indicator_sum / indicator_count
                     : 0.0;
 
-            // 経路座標をJSONに保存
+            // 経路座標を JSON に保存
             if (!first_path) paths << ",\n";
             first_path = false;
 

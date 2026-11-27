@@ -324,9 +324,11 @@ bgError_t bgAStar(
   err = bgAStarHeapPush(heap, 0, 0, start_node_idx, 0);
   if(err != BG_ERROR_OK) return err;
 
-  /* A* 探索ループ */
+   /* A* 探索ループ */
   for(;;) {
+    // ヒープが空なら、ゴールに到達できなかった
     if(heap->size == 0) return BG_ERROR_LOGIC;
+
     // ヒープ重みが最小の後継を取り出す
     bgAStarHeapTop(heap, NULL, &g, &node_idx, &node_transition);
     bgAStarHeapPop(heap);
@@ -346,17 +348,26 @@ bgError_t bgAStar(
     way_begin = node->way_begin;
     way_end = node->way_end;
 
+    // 現在ノードの g を保存（後継ごとのコスト計算で使う）
+    bgCost_t current_g = g;
+
     // 現在ノードが持つすべてのウェイに対して
     for(way_idx = way_begin; way_idx < way_end; way_idx++) {
-      bgWayFetch(way, reader, header, way_idx); // wayは現在ノードが持つウェイ
+      bgWayFetch(way, reader, header, way_idx); // wayは現在ノードからのウェイ
+
+      // すでに到達したノードならスキップ
       if(bgAStarVisitedFind(visited, way->to, NULL)) continue;
+
+      // 後継ノード情報を取り出す
       bgNodeFetch(node, reader, header, way->to); // nodeは後継ノード
 
-      // コスト計算
-      g = g + bgNodeCost(node, nc) + bgWayCost(way, wc);
+      // コスト計算（親ノードの g に、今回の移動コストを加算）
+      g = current_g + bgNodeCost(node, nc) + bgWayCost(way, wc);
+
+      // ヒューリスティックを計算
       h = heuristic(node, goal_lon, goal_lat, weight_sqr) * heuristic_weight;
 
-      // 後継を追加
+      // 後継ノードをヒープに追加（優先度は g + h）
       node_transition = way->reverse_idx - node->way_begin;
       err = bgAStarHeapPush(heap, g + h, g, node->idx, node_transition);
       if(err != BG_ERROR_OK) return err;
